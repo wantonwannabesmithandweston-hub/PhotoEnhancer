@@ -656,11 +656,44 @@ class PhotoEnhancementEngine(private val appContext: Context) {
                 backendStatus("LiteRT GPU model compiled; checking first inference")
             }
 
-            inputBuffers = model!!.createInputBuffers()
-            outputBuffers = model!!.createOutputBuffers()
+            // GPU compilation can succeed even when allocating its tensor buffers
+            // fails on a particular device. Treat buffer setup as part of GPU
+            // initialization and retry the complete setup on CPU when needed.
+            try {
+                inputBuffers = model!!.createInputBuffers()
+                outputBuffers = model!!.createOutputBuffers()
 
-            if (inputBuffers.size != 1 || outputBuffers.size != 1) {
-                throw Exception("Unexpected AI model tensor count")
+                if (inputBuffers.size != 1 || outputBuffers.size != 1) {
+                    throw Exception("Unexpected AI model tensor count")
+                }
+            } catch (gpuSetupError: Exception) {
+                if (activeBackend != "GPU") throw gpuSetupError
+
+                inputBuffers.forEach {
+                    try { it.close() } catch (_: Exception) {}
+                }
+                outputBuffers.forEach {
+                    try { it.close() } catch (_: Exception) {}
+                }
+                inputBuffers = emptyList()
+                outputBuffers = emptyList()
+                try { model?.close() } catch (_: Exception) {}
+                model = null
+
+                activeBackend = "CPU"
+                backendStatus("LiteRT CPU fallback (GPU tensor setup failed)")
+                model = CompiledModel.create(
+                    appContext.assets,
+                    modelFile,
+                    CompiledModel.Options(Accelerator.CPU),
+                    activeEnvironment
+                )
+                inputBuffers = model!!.createInputBuffers()
+                outputBuffers = model!!.createOutputBuffers()
+
+                if (inputBuffers.size != 1 || outputBuffers.size != 1) {
+                    throw Exception("Unexpected AI model tensor count after CPU fallback")
+                }
             }
 
             var inputBuffer = inputBuffers[0]
