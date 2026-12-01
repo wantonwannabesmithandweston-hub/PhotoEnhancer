@@ -175,7 +175,7 @@ class MainActivity : Activity() {
         }
 
         uploadButton = Button(this).apply {
-            text = "Upload Picture"
+            text = "Choose Photo"
         }
         layout.addView(uploadButton)
 
@@ -223,7 +223,7 @@ class MainActivity : Activity() {
         )
 
         val instructionHelp = TextView(this).apply {
-            text = "Supported: brighter, darker, sharper, softer, more contrast, vivid colors, less saturation, warmer, cooler, black and white."
+            text = "Supported local edits: brighter/darker, contrast, vivid/muted color, warmer/cooler, sharpen/soften, reduce noise, and black & white. These are local adjustments, not generative edits."
             textSize = 12f
             setTextColor(Color.LTGRAY)
             gravity = Gravity.CENTER
