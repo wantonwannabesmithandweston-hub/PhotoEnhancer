@@ -51,14 +51,14 @@ class PhotoEnhancementEngine(private val appContext: Context) {
         backendStatus: (String) -> Unit = {},
         progress: (Int, Int) -> Unit
     ): Bitmap {
+        // Validate and interpret the prompt before allocating model buffers or
+        // running any inference, so unsupported requests fail immediately.
+        val editSettings = LocalEditPromptParser.parse(strength, mode, instructions)
         val aiBitmap = runActiveRealEsrgan(
             source, strength, progress, backendStatus
         )
         return try {
-            applyLocalEditing(
-                aiBitmap,
-                LocalEditPromptParser.parse(strength, mode, instructions)
-            )
+            applyLocalEditing(aiBitmap, editSettings)
         } finally {
             if (!aiBitmap.isRecycled) aiBitmap.recycle()
         }
