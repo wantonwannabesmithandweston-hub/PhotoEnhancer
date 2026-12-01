@@ -25,8 +25,8 @@ jobs:
         with:
           gradle-version: '8.9'
 
-      - name: Build Android APK
-        run: gradle assembleDebug --stacktrace
+      - name: Run local unit tests and build Android APK
+        run: gradle testDebugUnitTest assembleDebug --stacktrace
 
       - name: Upload APK
         uses: actions/upload-artifact@v4
