@@ -351,7 +351,7 @@ class MainActivity : Activity() {
             if (uri == null) {
                 Toast.makeText(
                     this,
-                    "Please upload a photo first",
+                    "Please choose a photo first",
                     Toast.LENGTH_SHORT
                 ).show()
             } else if (!isProcessing && !isSaving && !isModelTesting) {
@@ -371,7 +371,7 @@ class MainActivity : Activity() {
         updateStrengthButtons()
         updateModeButtons()
         updatePhotoModelButton()
-        statusText.text = "Upload a photo to get started"
+        statusText.text = "Choose a photo to get started"
         restoreLatestEnhancement()
     }
 
@@ -809,7 +809,7 @@ class MainActivity : Activity() {
                         .apply()
                     isProcessing = false
                     setControlsEnabled(true)
-                    statusText.text = "Upload a photo to get started"
+                    statusText.text = "Choose a photo to get started"
                 } else {
                     observeEnhancementWork(workId)
                 }
