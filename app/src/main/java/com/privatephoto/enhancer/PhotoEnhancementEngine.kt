@@ -11,6 +11,7 @@ import com.google.ai.edge.litert.CompiledModel
 import com.google.ai.edge.litert.Environment as LiteRtEnvironment
 import com.google.ai.edge.litert.TensorBuffer
 import com.google.android.gms.litert.LiteRt
+import com.google.android.gms.litert.client.LiteRtInitializationOptions
 import com.google.android.gms.tasks.Tasks
 import java.io.File
 import java.nio.FloatBuffer
@@ -47,182 +48,22 @@ class PhotoEnhancementEngine(private val appContext: Context) {
         strength: String,
         mode: String,
         instructions: String,
+        backendStatus: (String) -> Unit = {},
         progress: (Int, Int) -> Unit
     ): Bitmap {
-        val aiBitmap = runActiveRealEsrgan(source, strength, progress)
+        // Validate and interpret the prompt before allocating model buffers or
+        // running any inference, so unsupported requests fail immediately.
+        val editSettings = LocalEditPromptParser.parse(strength, mode, instructions)
+        val aiBitmap = runActiveRealEsrgan(
+            source, strength, progress, backendStatus
+        )
         return try {
-            applyLocalEditing(
-                aiBitmap,
-                interpretInstructions(strength, mode, instructions)
-            )
+            applyLocalEditing(aiBitmap, editSettings)
         } finally {
             if (!aiBitmap.isRecycled) aiBitmap.recycle()
         }
     }
 
-
-    private data class EditSettings(
-        var brightness: Float = 0f,
-        var contrast: Float = 1f,
-        var saturation: Float = 1f,
-        var warmth: Float = 0f,
-        var sharpen: Float = 0.4f,
-        var noiseReduction: Float = 0.12f,
-        var grayscale: Boolean = false
-    )
-
-    private fun interpretInstructions(
-        strength: String,
-        mode: String,
-        instructions: String
-    ): EditSettings {
-
-        val settings = EditSettings()
-
-        // Gentle brightness correction to prevent dark results.
-        settings.brightness = 0.05f
-
-        when (strength) {
-            "Low" -> {
-                settings.contrast = 1.02f
-                settings.saturation = 1.01f
-                settings.sharpen = 0.20f
-            }
-            "Balanced" -> {
-                settings.contrast = 1.04f
-                settings.saturation = 1.03f
-                settings.sharpen = 0.40f
-            }
-            "High" -> {
-                settings.contrast = 1.07f
-                settings.saturation = 1.05f
-                settings.sharpen = 0.65f
-            }
-            "Ultra" -> {
-                settings.contrast = 1.10f
-                settings.saturation = 1.07f
-                settings.sharpen = 0.85f
-            }
-        }
-
-        when (mode) {
-            "Natural Restore" -> {
-                settings.noiseReduction = 0.30f
-                settings.sharpen *= 0.60f
-                settings.contrast *= 0.97f
-                settings.saturation *= 0.98f
-            }
-            "Balanced" -> {
-                settings.noiseReduction = 0.16f
-            }
-            "Maximum Detail" -> {
-                settings.noiseReduction = 0.04f
-                settings.sharpen *= 1.25f
-                settings.contrast *= 1.02f
-            }
-        }
-
-        val text = instructions.lowercase()
-
-        if (
-            text.contains("brighter") ||
-            text.contains("brighten") ||
-            text.contains("more light") ||
-            text.contains("increase brightness")
-        ) settings.brightness += 0.12f
-
-        if (
-            text.contains("darker") ||
-            text.contains("darken") ||
-            text.contains("less light")
-        ) settings.brightness -= 0.12f
-
-        if (
-            text.contains("more contrast") ||
-            text.contains("increase contrast")
-        ) settings.contrast += 0.12f
-
-        if (
-            text.contains("less contrast") ||
-            text.contains("softer contrast")
-        ) settings.contrast -= 0.10f
-
-        if (
-            text.contains("vivid") ||
-            text.contains("more colorful") ||
-            text.contains("more colour") ||
-            text.contains("more color") ||
-            text.contains("increase saturation")
-        ) settings.saturation += 0.18f
-
-        if (
-            text.contains("less saturation") ||
-            text.contains("muted colors") ||
-            text.contains("muted colours")
-        ) settings.saturation -= 0.20f
-
-        if (
-            text.contains("warmer") ||
-            text.contains("warm tones") ||
-            text.contains("warm lighting")
-        ) settings.warmth += 0.10f
-
-        if (
-            text.contains("cooler") ||
-            text.contains("cool tones") ||
-            text.contains("cool lighting")
-        ) settings.warmth -= 0.10f
-
-        if (
-            text.contains("sharper") ||
-            text.contains("sharpen") ||
-            text.contains("more detail") ||
-            text.contains("crisper")
-        ) settings.sharpen += 0.30f
-
-        if (
-            text.contains("softer") ||
-            text.contains("less sharp") ||
-            text.contains("reduce sharpness")
-        ) settings.sharpen -= 0.25f
-
-        if (
-            text.contains("no sharpening") ||
-            text.contains("disable sharpening")
-        ) settings.sharpen = 0f
-
-        if (
-            text.contains("black and white") ||
-            text.contains("black & white") ||
-            text.contains("grayscale") ||
-            text.contains("greyscale")
-        ) settings.grayscale = true
-
-        if (
-            text.contains("less noise") ||
-            text.contains("reduce noise") ||
-            text.contains("remove noise") ||
-            text.contains("denoise")
-        ) {
-            settings.noiseReduction =
-                (settings.noiseReduction + 0.20f).coerceAtMost(0.65f)
-        }
-
-        settings.brightness =
-            settings.brightness.coerceIn(-0.30f, 0.30f)
-        settings.contrast =
-            settings.contrast.coerceIn(0.75f, 1.55f)
-        settings.saturation =
-            settings.saturation.coerceIn(0f, 1.60f)
-        settings.warmth =
-            settings.warmth.coerceIn(-0.25f, 0.25f)
-        settings.sharpen =
-            settings.sharpen.coerceIn(0f, 1.5f)
-        settings.noiseReduction =
-            settings.noiseReduction.coerceIn(0f, 0.70f)
-
-        return settings
-    }
 
     private fun applyLocalEditing(
         source: Bitmap,
@@ -376,19 +217,21 @@ class PhotoEnhancementEngine(private val appContext: Context) {
     private fun runActiveRealEsrgan(
         source: Bitmap,
         strength: String,
-        progress: (Int, Int) -> Unit
+        progress: (Int, Int) -> Unit,
+        backendStatus: (String) -> Unit
     ): Bitmap {
         return if (hasPhotoQualityModel()) {
-            runRealEsrganOnnx(source, strength, progress)
+            runRealEsrganOnnx(source, strength, progress, backendStatus)
         } else {
-            runRealEsrgan(source, strength, progress)
+            runRealEsrgan(source, strength, progress, backendStatus)
         }
     }
 
     private fun runRealEsrganOnnx(
         source: Bitmap,
         strength: String,
-        progress: (Int, Int) -> Unit
+        progress: (Int, Int) -> Unit,
+        backendStatus: (String) -> Unit
     ): Bitmap {
         val environment = OrtEnvironment.getEnvironment()
         environment.setTelemetry(false)
@@ -397,6 +240,7 @@ class PhotoEnhancementEngine(private val appContext: Context) {
         var destination: Bitmap? = null
 
         try {
+            var backendLabel = "ONNX Runtime CPU"
             val activeSession = try {
                 val acceleratedOptions = OrtSession.SessionOptions()
                 try {
@@ -413,6 +257,7 @@ class PhotoEnhancementEngine(private val appContext: Context) {
                         acceleratedOptions
                     )
                     options = acceleratedOptions
+                    backendLabel = "ONNX Runtime (XNNPACK provider configured)"
                     acceleratedSession
                 } catch (acceleratorError: Exception) {
                     try { acceleratedOptions.close() } catch (_: Exception) {}
@@ -423,6 +268,7 @@ class PhotoEnhancementEngine(private val appContext: Context) {
                             cpuOptions
                         )
                         options = cpuOptions
+                        backendLabel = "ONNX Runtime CPU fallback"
                         cpuSession
                     } catch (cpuError: Exception) {
                         try { cpuOptions.close() } catch (_: Exception) {}
@@ -433,6 +279,7 @@ class PhotoEnhancementEngine(private val appContext: Context) {
                 throw Exception("Could not start the high-detail AI model: ${e.message}", e)
             }
             session = activeSession
+            backendStatus(backendLabel)
             val inputName = activeSession.inputNames.firstOrNull()
                 ?: throw Exception("High-detail model has no input")
             val outputName = activeSession.outputNames.firstOrNull()
@@ -589,7 +436,8 @@ class PhotoEnhancementEngine(private val appContext: Context) {
     private fun runRealEsrgan(
         source: Bitmap,
         strength: String,
-        progress: (Int, Int) -> Unit
+        progress: (Int, Int) -> Unit,
+        backendStatus: (String) -> Unit
     ): Bitmap {
 
         var environment: LiteRtEnvironment? = null
@@ -601,26 +449,92 @@ class PhotoEnhancementEngine(private val appContext: Context) {
         var resultBitmap: Bitmap? = null
 
         try {
-            environment = Tasks.await(
-                LiteRt.initialize(appContext)
-            )
+            val gpuInitializationOptions =
+                LiteRtInitializationOptions.builder()
+                    .setEnableGpu(true)
+                    .build()
 
-            model = CompiledModel.create(
-                appContext.assets,
-                modelFile,
-                CompiledModel.Options(Accelerator.CPU),
-                environment
-            )
-
-            inputBuffers = model.createInputBuffers()
-            outputBuffers = model.createOutputBuffers()
-
-            if (inputBuffers.size != 1 || outputBuffers.size != 1) {
-                throw Exception("Unexpected AI model tensor count")
+            // Request LiteRT's on-device GPU accelerator. If GPU initialization
+            // is unavailable, continue with a normal CPU environment.
+            environment = try {
+                Tasks.await(
+                    LiteRt.initialize(appContext, gpuInitializationOptions)
+                )
+            } catch (_: Exception) {
+                Tasks.await(LiteRt.initialize(appContext))
             }
 
-            val inputBuffer = inputBuffers[0]
-            val outputBuffer = outputBuffers[0]
+            val activeEnvironment = environment
+                ?: throw Exception("Could not initialize the on-device AI runtime.")
+
+            // Compile GPU-only first so the app can report the backend honestly.
+            // If the Play services GPU module is unavailable or still installing,
+            // model creation fails here and we explicitly create a CPU model.
+            var activeBackend = "GPU"
+            var gpuInferenceConfirmed = false
+            model = try {
+                CompiledModel.create(
+                    appContext.assets,
+                    modelFile,
+                    CompiledModel.Options(Accelerator.GPU),
+                    activeEnvironment
+                )
+            } catch (_: Exception) {
+                activeBackend = "CPU"
+                backendStatus("LiteRT CPU fallback (GPU unavailable or not ready)")
+                CompiledModel.create(
+                    appContext.assets,
+                    modelFile,
+                    CompiledModel.Options(Accelerator.CPU),
+                    activeEnvironment
+                )
+            }
+            if (activeBackend == "GPU") {
+                backendStatus("LiteRT GPU model compiled; checking first inference")
+            }
+
+            // GPU compilation can succeed even when allocating its tensor buffers
+            // fails on a particular device. Treat buffer setup as part of GPU
+            // initialization and retry the complete setup on CPU when needed.
+            try {
+                inputBuffers = model!!.createInputBuffers()
+                outputBuffers = model!!.createOutputBuffers()
+
+                if (inputBuffers.size != 1 || outputBuffers.size != 1) {
+                    throw Exception("Unexpected AI model tensor count")
+                }
+            } catch (gpuSetupError: Exception) {
+                if (activeBackend != "GPU") throw gpuSetupError
+
+                inputBuffers.forEach {
+                    try { it.close() } catch (_: Exception) {}
+                }
+                outputBuffers.forEach {
+                    try { it.close() } catch (_: Exception) {}
+                }
+                inputBuffers = emptyList()
+                outputBuffers = emptyList()
+                try { model?.close() } catch (_: Exception) {}
+                model = null
+
+                activeBackend = "CPU"
+                backendStatus("LiteRT CPU fallback (GPU tensor setup failed)")
+                model = CompiledModel.create(
+                    appContext.assets,
+                    modelFile,
+                    CompiledModel.Options(Accelerator.CPU),
+                    activeEnvironment
+                )
+                inputBuffers = model!!.createInputBuffers()
+                outputBuffers = model!!.createOutputBuffers()
+
+                if (inputBuffers.size != 1 || outputBuffers.size != 1) {
+                    throw Exception("Unexpected AI model tensor count after CPU fallback")
+                }
+            }
+
+            var inputBuffer = inputBuffers[0]
+            var outputBuffer = outputBuffers[0]
 
             val width = source.width
             val height = source.height
@@ -709,10 +623,45 @@ class PhotoEnhancementEngine(private val appContext: Context) {
                         }
                     }
 
-                    inputBuffer.writeFloat(inputData)
-                    model.run(inputBuffers, outputBuffers)
+                    val aiOutput = try {
+                        inputBuffer.writeFloat(inputData)
+                        model!!.run(inputBuffers, outputBuffers)
+                        val output = outputBuffer.readFloat()
+                        if (activeBackend == "GPU" && !gpuInferenceConfirmed) {
+                            gpuInferenceConfirmed = true
+                            backendStatus("LiteRT GPU inference active")
+                        }
+                        output
+                    } catch (inferenceError: Exception) {
+                        if (activeBackend != "GPU") throw inferenceError
 
-                    val aiOutput = outputBuffer.readFloat()
+                        // A GPU driver can fail after model compilation. Release
+                        // GPU resources and retry the current tile on the CPU.
+                        inputBuffers.forEach {
+                            try { it.close() } catch (_: Exception) {}
+                        }
+                        outputBuffers.forEach {
+                            try { it.close() } catch (_: Exception) {}
+                        }
+                        try { model?.close() } catch (_: Exception) {}
+
+                        model = CompiledModel.create(
+                            appContext.assets,
+                            modelFile,
+                            CompiledModel.Options(Accelerator.CPU),
+                            activeEnvironment
+                        )
+                        inputBuffers = model!!.createInputBuffers()
+                        outputBuffers = model!!.createOutputBuffers()
+                        inputBuffer = inputBuffers[0]
+                        outputBuffer = outputBuffers[0]
+                        activeBackend = "CPU"
+                        backendStatus("LiteRT CPU fallback after GPU inference error")
+
+                        inputBuffer.writeFloat(inputData)
+                        model!!.run(inputBuffers, outputBuffers)
+                        outputBuffer.readFloat()
+                    }
 
                     if (aiOutput.size != OUTPUT_ELEMENTS) {
                         throw Exception("Unexpected AI output size")

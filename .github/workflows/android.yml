@@ -1,4 +1,3 @@
-
 name: Android CI
 
 on:
@@ -6,6 +5,10 @@ on:
     branches: ["main"]
   pull_request:
     branches: ["main"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
 
 jobs:
   build:
@@ -25,12 +28,76 @@ jobs:
         with:
           gradle-version: '8.9'
 
-      - name: Build Android APK
-        run: gradle assembleDebug --stacktrace
+      # PR builds never receive signing secrets. The signing step is enabled
+      # only for trusted push/manual runs on the repository itself.
+      - name: Prepare stable release signing key
+        if: github.event_name != 'pull_request'
+        shell: bash
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
 
-      - name: Upload APK
+          if [[ -z "${ANDROID_KEYSTORE_BASE64}" ||
+                -z "${ANDROID_KEYSTORE_PASSWORD}" ||
+                -z "${ANDROID_KEY_ALIAS}" ||
+                -z "${ANDROID_KEY_PASSWORD}" ]]; then
+            echo "ANDROID_RELEASE_SIGNING_CONFIGURED=false" >> "$GITHUB_ENV"
+            echo "Stable signing secrets are not configured; signed release build will be skipped."
+            exit 0
+          fi
+
+          KEYSTORE_PATH="$RUNNER_TEMP/private-photo-enhancer-release.jks"
+          printf '%s' "$ANDROID_KEYSTORE_BASE64" | base64 --decode > "$KEYSTORE_PATH"
+          chmod 600 "$KEYSTORE_PATH"
+          test -s "$KEYSTORE_PATH"
+
+          # Validate the keystore and alias without printing credentials.
+          keytool -list -keystore "$KEYSTORE_PATH" \
+            -storepass "$ANDROID_KEYSTORE_PASSWORD" \
+            -alias "$ANDROID_KEY_ALIAS" >/dev/null
+
+          {
+            echo "ANDROID_SIGNING_STORE_FILE=$KEYSTORE_PATH"
+            echo "ANDROID_SIGNING_STORE_PASSWORD=$ANDROID_KEYSTORE_PASSWORD"
+            echo "ANDROID_SIGNING_KEY_ALIAS=$ANDROID_KEY_ALIAS"
+            echo "ANDROID_SIGNING_KEY_PASSWORD=$ANDROID_KEY_PASSWORD"
+            echo "ANDROID_RELEASE_SIGNING_CONFIGURED=true"
+          } >> "$GITHUB_ENV"
+
+      - name: Run unit tests and build CI debug APK
+        run: gradle testDebugUnitTest assembleDebug --stacktrace
+
+      - name: Build stable signed release APK
+        if: env.ANDROID_RELEASE_SIGNING_CONFIGURED == 'true'
+        run: gradle assembleRelease --stacktrace
+
+      - name: Verify release APK signature
+        if: env.ANDROID_RELEASE_SIGNING_CONFIGURED == 'true'
+        shell: bash
+        run: |
+          set -euo pipefail
+          APK="$(find app/build/outputs/apk/release -type f -name '*.apk' -print -quit)"
+          test -n "$APK"
+          APKSIGNER="$(find "$ANDROID_HOME/build-tools" -type f -name apksigner -print | sort -V | tail -n 1)"
+          test -n "$APKSIGNER"
+          "$APKSIGNER" verify --verbose "$APK"
+          "$APKSIGNER" verify --print-certs "$APK"
+
+      - name: Upload CI debug APK (not for stable upgrades)
         uses: actions/upload-artifact@v4
         with:
-          name: PrivatePhotoEnhancer-APK
+          name: PrivatePhotoEnhancer-CI-debug
           path: app/build/outputs/apk/debug/*.apk
+          if-no-files-found: error
+
+      - name: Upload stable signed release APK
+        if: env.ANDROID_RELEASE_SIGNING_CONFIGURED == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: PrivatePhotoEnhancer-stable-signed-release
+          path: app/build/outputs/apk/release/*.apk
           if-no-files-found: error
