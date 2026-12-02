@@ -15,7 +15,7 @@ If you still have the original keystore used to sign the exact app currently ins
 Run this on your own computer, not in the public repository:
 
 ```bash
-keytool -genkeypair -v \
+keytool -genkeypair -v -storetype JKS \
   -keystore private-photo-enhancer-release.jks \
   -alias private-photo-enhancer \
   -keyalg RSA -keysize 2048 -validity 10000
