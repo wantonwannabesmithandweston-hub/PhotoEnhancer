@@ -36,8 +36,8 @@ Open the repository's **Settings → Secrets and variables → Actions → New r
 
 Create the Base64 value locally:
 
-- macOS/Linux: `base64 < private-photo-enhancer-release.jks | tr -d '\\n'`
-- Windows PowerShell: `[Convert]::ToBase64String([IO.File]::ReadAllBytes(".\\private-photo-enhancer-release.jks"))`
+- macOS/Linux: `base64 < private-photo-enhancer-release.jks | tr -d '\n'`
+- Windows PowerShell: `[Convert]::ToBase64String([IO.File]::ReadAllBytes(".\private-photo-enhancer-release.jks"))`
 
 Paste the resulting Base64 text into the secret value field. Never commit the keystore, Base64 text, or passwords.
 
