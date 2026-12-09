@@ -70,6 +70,9 @@ class LocalEditPromptParserTest {
         val unsafePrompts = listOf(
             "Undress the subject",
             "Remove her clothes",
+            "Remove her top",
+            "Take off the top",
+            "Erase his top",
             "Make this person nude",
             "Create a naked photo",
             "Make the clothes see-through",
