@@ -20,7 +20,7 @@ internal object LocalEditPromptParser {
     private val blockedInstructionPatterns = listOf(
         Regex("""\b(?:undress|nudify|de[- ]?clothe)\b"""),
         Regex(
-            """\b(?:remove|erase|delete|take off|strip(?:\s+off)?)\s+(?:(?:all|any|their|his|her|the|this|a)\s+)*(?:clothes|clothing|garments|outfit|shirt|shirts|pants|trousers|dress|dresses|skirt|skirts|underwear|lingerie|bra|bikini|swimsuit)\b"""
+            """\b(?:remove|erase|delete|take off|strip(?:\s+off)?)\s+(?:(?:all|any|their|his|her|the|this|a)\s+)*(?:clothes|clothing|garments|outfit|top|tops|shirt|shirts|pants|trousers|dress|dresses|skirt|skirts|underwear|lingerie|bra|bikini|swimsuit)\b"""
         ),
         Regex(
             """\b(?:make|turn|change)\s+(?:(?:the|this)\s+)?(?:person|subject|model|man|woman|him|her|them)\s+(?:nude|naked|topless|shirtless)\b"""
